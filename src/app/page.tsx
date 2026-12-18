@@ -167,7 +167,6 @@ export default function HomePage() {
             <a href="#preview" className="hover:text-blue-500 transition-colors">Platform</a>
             <a href="#integrations" className="hover:text-blue-500 transition-colors">Integrations</a>
             <a href="#pricing" className="hover:text-blue-500 transition-colors">Pricing</a>
-            <Link href="/status" className="hover:text-emerald-500 transition-colors">Status</Link>
             <Link href="/admin" className="hover:text-cyan-400 transition-colors">Admin Demo</Link>
           </nav>
 

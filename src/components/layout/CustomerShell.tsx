@@ -230,15 +230,6 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               <Shield className="h-3.5 w-3.5" /> Super Admin
             </Link>
           </div>
-          <Link
-            href="/status"
-            className="flex items-center justify-between rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 text-[11px] font-medium text-emerald-500 hover:bg-emerald-500/15"
-          >
-            <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Public Status Page
-            </span>
-            <ExternalLink className="h-3 w-3" />
-          </Link>
         </div>
       )}
     </div>
