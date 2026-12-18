@@ -33,6 +33,7 @@ import {
   Moon,
   Palette,
   Plug,
+  Radio,
   Search,
   SearchCheck,
   Settings,
@@ -91,6 +92,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { name: "Organizations", href: "/dashboard/organization", icon: Building2 },
       { name: "White Label", href: "/dashboard/white-label", icon: Palette },
+      { name: "Status Pages", href: "/dashboard/status-pages", icon: Radio },
       { name: "Integrations", href: "/dashboard/integrations", icon: Plug },
       { name: "Developer API", href: "/dashboard/developer", icon: Code2 },
       { name: "AI Assistant", href: "/dashboard/ai-assistant", icon: Bot, highlight: true },

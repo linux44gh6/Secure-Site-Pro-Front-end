@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Bot, Send, ShieldCheck, Sparkles } from "lucide-react";
+import { backendApi } from "@/lib/api";
 
 interface ChatMsg {
   role: "user" | "assistant";
@@ -33,8 +34,26 @@ export default function AiAssistantPage() {
     },
   ]);
 
-  const ask = (question: string) => {
+  const ask = async (question: string) => {
     if (!question.trim()) return;
+    setMessages((prev) => [...prev, { role: "user", text: question }]);
+    setInput("");
+
+    const liveRes = await backendApi.askAi(question);
+    if (liveRes) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: liveRes.answer,
+          evidence: liveRes.evidence,
+          confidence: liveRes.confidence,
+          actions: liveRes.actions,
+        },
+      ]);
+      return;
+    }
+
     const q = question.toLowerCase();
     let reply: ChatMsg;
 
@@ -74,8 +93,7 @@ export default function AiAssistantPage() {
       };
     }
 
-    setMessages((prev) => [...prev, { role: "user", text: question }, reply]);
-    setInput("");
+    setMessages((prev) => [...prev, reply]);
   };
 
   return (

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink, Plus, Search, Shield, X } from "lucide-react";
 import { WEBSITES, type Website } from "@/lib/mock-data";
+import { backendApi } from "@/lib/api";
 import { StatusBadge } from "@/components/ui/Badges";
 
 export default function WebsitesPage() {
@@ -24,10 +25,12 @@ export default function WebsitesPage() {
     return matchQ && matchStatus;
   });
 
-  const handleAddSite = (e: React.FormEvent) => {
+  const handleAddSite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDomain.trim()) return;
-    const created: Website = {
+
+    const apiRes = await backendApi.addWebsite({ name: newName || newDomain, url: newDomain });
+    const created: Website = apiRes?.website || {
       id: `site-${Date.now()}`,
       name: newName || newDomain,
       domain: newDomain.replace(/^https?:\/\//, ""),
