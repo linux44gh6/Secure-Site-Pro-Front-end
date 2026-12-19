@@ -1,0 +1,337 @@
+================================================================================
+SECURESITEPRO — সম্পূর্ণ ফিচার গাইড ও প্রোডাকশন ইমপ্লিমেন্টেশন ডকুমেন্ট (বাংলা)
+================================================================================
+প্রোজেক্ট      : SecureSitePro (All-in-One Website Security & Monitoring SaaS)
+ফ্রন্টএন্ড     : Next.js 15 (App Router + TypeScript + Tailwind CSS + Leaflet + Recharts)
+ব্যাকএন্ড      : NestJS (TypeScript + PostgreSQL + Prisma + Redis/BullMQ + Swagger)
+মোট ইন্টারফেস  : ৪টি (Public Website, Customer/Agency App, Client Portal, Super Admin)
+মোট মডিউল      : ৩৬টি (৩০টি Core Module + ৬টি Next-Gen Game-Changer Module)
+
+================================================================================
+অংশ ১: ওয়েবসাইট অ্যাড করার ৩টি লেভেল (কী দিলে কোন ফিচার কাজ করবে)
+================================================================================
+১. লেভেল ১ — শুধু Website URL / Link দিলেই (Zero Setup):
+   Uptime, SSL, DNS, Passive Security Headers, Performance (CWV), Technical SEO,
+   Public Change Detection, Blacklist Reputation, Public Status Page, Competitor Benchmark।
+
+২. লেভেল ২ — Ownership Verification (DNS TXT রেকর্ড অথবা HTML ফাইল):
+   Active Vulnerability Scanner (OWASP Top 10) চালানোর আগে ইউজার যে ওই সাইটের মালিক
+   তা প্রমাণ করা বাধ্যতামূলক (আইনগত ও নিরাপত্তার জন্য)।
+
+৩. লেভেল ৩ — Server Agent / WordPress Plugin / Cloud Credentials / OAuth:
+   File Integrity Monitoring (FIM), Deep Malware Scan, Website & DB Backup/Restore,
+   GitHub Auto-Fix PR, Cloudflare / GA4 / Search Console ইন্টিগ্রেশন।
+
+================================================================================
+অংশ ২: প্রতিটি ইমপ্লিমেন্ট করা ফিচার কীভাবে কাজ করবে & কী কী লাগবে
+================================================================================
+
+--------------------------------------------------------------------------------
+[০১] ইউজার অথেনটিকেশন, ২এফএ (2FA) ও অ্যাকাউন্ট সিকিউরিটি
+--------------------------------------------------------------------------------
+রুট: /login, /register, /forgot-password, /reset-password, /verify-email, /dashboard/settings
+
+কীভাবে কাজ করবে:
+- ইউজার ইমেইল-পাসওয়ার্ড বা Google/GitHub দিয়ে অ্যাকাউন্ট খুলবে ও ইমেইল ভেরিফাই করবে।
+- Settings থেকে ৩ ধাপের 2FA Setup Wizard (QR Code স্ক্যান -> ৬ ডিজিট OTP যাচাই ->
+  ৮টি Backup Recovery Code ডাউনলোড) দিয়ে TOTP 2FA চালু করতে পারবে।
+- কোন কোন ডিভাইস থেকে লগইন আছে তা দেখা, অন্য সেশন Revoke করা, Login History দেখা
+  এবং GDPR অনুযায়ী অ্যাকাউন্ট Deactivate/Delete করা যাবে।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Backend: NestJS AuthModule + Passport JWT (Access + Refresh Token HttpOnly Cookie)
+- Password Hashing: `argon2` বা `bcrypt` / `crypto.scrypt`
+- 2FA TOTP: `otplib` বা `speakeasy` লাইব্রেরি + `qrcode` (রিয়েল QR তৈরি করতে)
+- Email Service: Resend / AWS SES / Postmark (verification ও reset link পাঠাতে)
+- Rate Limiting: `@nestjs/throttler` + Redis (brute-force ঠেকাতে)
+
+--------------------------------------------------------------------------------
+[০২] মাল্টি-টেন্যান্ট অর্গানাইজেশন ও ওয়ার্কস্পেস সিস্টেম
+--------------------------------------------------------------------------------
+রুট: /dashboard/organization + Topbar Workspace Switcher
+
+কীভাবে কাজ করবে:
+- একজন ইউজার একাধিক ওয়ার্কস্পেস (Personal, Digital Agency, Enterprise) তৈরি ও
+  সুইচ করতে পারবে। প্রতিটি ওয়ার্কস্পেসের ডেটা, মেম্বার, ক্লায়েন্ট ও বিলিং সম্পূর্ণ আলাদা।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Database: PostgreSQL-এ প্রতিটি টেবিলে `organizationId` কলাম + Composite Index।
+- Isolation: Prisma Middleware বা PostgreSQL Row-Level Security (RLS) ব্যবহার করে
+  নিশ্চিত করা যেন এক ওয়ার্কস্পেস কখনো অন্য ওয়ার্কস্পেসের ডেটা দেখতে না পারে।
+- Cache & Queue: প্রতিটি Redis key ও BullMQ job payload-এ `organizationId` রাখা।
+
+--------------------------------------------------------------------------------
+[০৩] ওয়েবসাইট ম্যানেজমেন্ট ও ওনারশিপ ভেরিফিকেশন
+--------------------------------------------------------------------------------
+রুট: /dashboard/websites, /dashboard/websites/[id]
+
+কীভাবে কাজ করবে:
+- ইউজার URL দিলেই সিস্টেম SSRF গার্ড চেক করে ওয়েবসাইটটি অ্যাড করে, সাথে সাথে প্রথম
+  Health Check চালায় এবং একটি ইউনিক ভেরিফিকেশন টোকেন (`ssp_v1_...`) তৈরি করে।
+- ইউজার DNS TXT রেকর্ড (`_securesitepro-verify`) বা `.well-known` HTML ফাইল বসিয়ে
+  ভেরিফাই করলে ওই সাইটের জন্য Active Scanner আনলক হয়।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- SSRF Protection: প্রাইভেট IP (127.0.0.1, 10.x, 192.168.x, 169.254.169.254) ব্লক করা।
+- Verification Worker: Node `dns.resolveTxt()` এবং HTTPS `fetch()` দিয়ে টোকেন মিলিয়ে দেখা।
+
+--------------------------------------------------------------------------------
+[০৪] গ্লোবাল আপটাইম মনিটরিং ও লাইভ গ্লোবাল ম্যাপ
+--------------------------------------------------------------------------------
+রুট: /dashboard, /dashboard/uptime
+
+কীভাবে কাজ করবে:
+- বিশ্বের ৮টি রিজিওন (USA, Europe, Dhaka, Singapore, Tokyo, Brazil) থেকে নির্দিষ্ট সময়
+  পর পর (১৫ সেকেন্ড / ১ মিনিট) HTTP/HTTPS রিকোয়েস্ট পাঠিয়ে Status Code ও Response Time
+  (ms) মাপবে। পরপর ২ বার ফেইল করলে Downtime Alert ও Incident তৈরি করবে।
+- Leaflet + CARTO লাইভ ম্যাপে রিজিওনাল ল্যাটেন্সি ও লাইভ ইভেন্ট স্ট্রিম দেখা যাবে।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Distributed Workers: একাধিক রিজিওনে (Fly.io / AWS / DigitalOcean) হালকা Node/Go
+  Probe Worker ডিপ্লয় করা, যারা Redis/BullMQ থেকে জব নিয়ে চেক করে।
+- Time-Series Storage: TimescaleDB (PostgreSQL extension) বা ClickHouse (লাখ লাখ
+  raw uptime check দ্রুত স্টোর ও ২৪ঘ/৭দিন/৩০দিন/৯০দিন চার্ট জেনারেট করতে)।
+- Real-Time Stream: NestJS WebSockets (Socket.io) বা Server-Sent Events (SSE)।
+
+--------------------------------------------------------------------------------
+[০৫] SSL সার্টিফিকেট এবং [০৬] ডোমেইন ও DNS মনিটরিং
+--------------------------------------------------------------------------------
+রুট: /dashboard/ssl-dns
+
+কীভাবে কাজ করবে:
+- প্রতিদিন অটোমেটিক TLS হ্যান্ডশেক করে SSL Issuer, Certificate Chain, TLS Version,
+  Grade (A+ থেকে F) ও মেয়াদ শেষ হওয়ার দিন (30d/14d/7d reminder) চেক করবে।
+- ডোমেইন Expiry এবং A, AAAA, CNAME, MX, TXT, NS রেকর্ড পরিবর্তন হলেই অ্যালার্ট দেবে।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- SSL Inspection: Node `tls.connect()` দিয়ে `socket.getPeerCertificate()` পড়া।
+- DNS Monitoring: Node `dns/promises` + একাধিক পাবলিক রিজলভার (1.1.1.1, 8.8.8.8) দিয়ে
+  Global Propagation চেক করা।
+- Domain WHOIS: RDAP API (`rdap.org`) বা WHOIS প্রোভাইডার দিয়ে ডোমেইন expiry জানা।
+
+--------------------------------------------------------------------------------
+[০৭] ওয়েবসাইট সিকিউরিটি সেন্টার ও [০৮] OWASP ভলনারেবিলিটি স্ক্যানার
+--------------------------------------------------------------------------------
+রুট: /dashboard/security, /dashboard/vulnerabilities
+
+কীভাবে কাজ করবে:
+- Passive Check: HTTP Response Header (CSP, HSTS, X-Frame-Options, X-Content-Type-Options,
+  Cookie flags, CORS) বিশ্লেষণ করে ০-১০০ Security Score দেয়।
+- Active Safe Scanner (শুধুমাত্র ভেরিফায়েড সাইটে): রেট-লিমিটেড নন-ডেস্ট্রাকটিভ প্রোব চালিয়ে
+  Exposed `.env`/`.git`, Reflected XSS, SQLi indicators, Outdated CMS/WordPress Plugin CVE
+  খুঁজে বের করে Evidence ও Confidence Score-সহ দেখায়।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Passive Analyzer: Custom NestJS HTTP Header & Cookie parser।
+- Active Scanner Worker: Isolated Docker container-এ Nuclei (ProjectDiscovery) অথবা
+  OWASP ZAP headless engine চালিয়ে BullMQ দিয়ে safe template রান করা।
+- CVE Feed: NVD API / WPScan API (WordPress plugin/theme CVE ডেটাবেজের জন্য)।
+
+--------------------------------------------------------------------------------
+[০৯] ম্যালওয়্যার ও ফাইল ইন্টিগ্রিটি মনিটরিং (FIM)
+--------------------------------------------------------------------------------
+রুট: /dashboard/malware
+
+কীভাবে কাজ করবে:
+- ওয়েবসাইটের মূল ফাইলগুলোর (`index.php`, `.htaccess`, `wp-includes` ইত্যাদি) SHA-256 হ্যাশ
+  বেসলাইন হিসেবে সেভ রাখে। কোনো ফাইল অনুমতি ছাড়া বদলে গেলে বা সন্দেহজনক obfuscated script
+  ঢুকলে সাথে সাথে Critical Alert দেয়।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Lightweight Agent / WordPress Plugin: ক্লায়েন্টের সার্ভারে ইনস্টল করা হালকা PHP/Node
+  এজেন্ট যা ফাইলগুলোর SHA-256 হ্যাশ SecureSitePro API-তে পাঠাবে।
+- Malware Rules: YARA rules বা ClamAV signature দিয়ে suspicious code ডিটেক্ট করা।
+
+--------------------------------------------------------------------------------
+[১০] ওয়েবসাইট চেঞ্জ ডিটেকশন ও ভিজ্যুয়াল ডিফ (Defacement Monitor)
+--------------------------------------------------------------------------------
+রুট: /dashboard/change-detection
+
+কীভাবে কাজ করবে:
+- নির্দিষ্ট সময় পর পর পেজের HTML DOM এবং Screenshot তুলে আগের বেসলাইনের সাথে তুলনা করে।
+  হ্যাকার ওয়েবসাইট Deface করলে বা অচেনা `<script>` ট্যাগ ঢোকালে Before vs After Diff দেখায়।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Headless Browser Worker: Playwright বা Puppeteer দিয়ে DOM ও Screenshot ক্যাপচার।
+- Diff Engine: HTML-এর জন্য `diff` প্যাকেজ এবং ছবির জন্য `pixelmatch` লাইব্রেরি।
+- Storage: Cloudflare R2 / AWS S3-এ Before ও After স্ক্রিনশট সেভ রাখা।
+
+--------------------------------------------------------------------------------
+[১১] ওয়েবসাইট পারফরম্যান্স (Core Web Vitals) ও [১৭] টেকনিক্যাল SEO অডিট
+--------------------------------------------------------------------------------
+রুট: /dashboard/performance, /dashboard/seo
+
+কীভাবে কাজ করবে:
+- Desktop ও Mobile দুই ভার্সনেই TTFB, LCP, INP, CLS এবং Page Speed স্কোর মাপে।
+- SEO ক্রলার মেটা টাইটেল/ডেসক্রিপশন, H1-H3, Broken Links (404), Sitemap, Robots.txt,
+  Canonical, JSON-LD Structured Data ও Image Alt Text চেক করে SEO Score দেয়।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Performance Engine: Google PageSpeed Insights API অথবা নিজস্ব সার্ভারের Lighthouse CLI।
+- SEO Crawler Worker: Cheerio / Playwright দিয়ে সাইটের লিংক ক্রল করে HTML অ্যানালাইসিস।
+
+--------------------------------------------------------------------------------
+[১২] API মনিটরিং ও টেস্টিং
+--------------------------------------------------------------------------------
+রুট: /dashboard/api-monitoring
+
+কীভাবে কাজ করবে:
+- GET/POST/PUT/PATCH/DELETE এন্ডপয়েন্টে এনক্রিপ্টেড Bearer Token বা API Key দিয়ে শিডিউলড
+  টেস্ট চালায়, HTTP Status Code, Latency ও JSON Schema যাচাই করে।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Secret Encryption: PostgreSQL-এ API Token/Header সেভ করার আগে AES-256-GCM এনক্রিপশন।
+- Validator: `ajv` লাইব্রেরি দিয়ে JSON Schema Validation + BullMQ scheduled runner।
+
+--------------------------------------------------------------------------------
+[১৩] ব্যাকআপ ও রিকভারি ম্যানেজমেন্ট
+--------------------------------------------------------------------------------
+রুট: /dashboard/backups
+
+কীভাবে কাজ করবে:
+- অটোমেটেড ও ম্যানুয়াল ওয়েবসাইট/ডেটাবেজ ব্যাকআপের স্ট্যাটাস, স্টোরেজ ইউসেজ, রিটেনশন
+  পলিসি (৩০-৯০ দিন) ট্র্যাক করে এবং ব্যাকআপ ফেইল করলে অ্যালার্ট দেয়।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Phase 1: AWS S3 / Cloudflare R2 / Backblaze B2 API ইন্টিগ্রেশন দিয়ে ব্যাকআপ ফাইল ও
+  সর্বশেষ timestamp ভেরিফাই করা।
+- Phase 2: নিজস্ব Server Agent / WordPress Plugin দিয়ে সরাসরি `mysqldump`/`tar.gz` নিয়ে
+  এনক্রিপ্টেড অবস্থায় R2/S3-এ আপলোড ও ওয়ান-ক্লিক রিস্টোর করা।
+
+--------------------------------------------------------------------------------
+[১৪] অ্যালার্ট ও নোটিফিকেশন এবং [১৫] ইনসিডেন্ট ম্যানেজমেন্ট
+--------------------------------------------------------------------------------
+রুট: /dashboard/incidents
+
+কীভাবে কাজ করবে:
+- যেকোনো মনিটর ফেইল করলে অটোমেটিক (অথবা ইউজার ম্যানুয়ালি) Incident তৈরি হয়।
+  লাইফসাইকেল: Detected -> Alerted -> Investigating -> Resolved -> Closed।
+- Email, Slack, Discord, Telegram, Webhook ও SMS চ্যানেলে নোটিফিকেশন পাঠায়।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Notification Queue: আলাদা BullMQ `notifications` কিউ (retry + exponential backoff সহ)।
+- Channels: Slack Incoming Webhooks, Discord Webhooks, Telegram Bot API, Twilio (SMS),
+  এবং Resend/SMTP (Email)।
+
+--------------------------------------------------------------------------------
+[১৬] AI সিকিউরিটি অ্যাসিস্ট্যান্ট
+--------------------------------------------------------------------------------
+রুট: /dashboard/ai-assistant
+
+কীভাবে কাজ করবে:
+- ইউজার স্বাভাবিক ভাষায় প্রশ্ন করলে ("কোনটা আগে ফিক্স করব?", "এই মাসের ইনসিডেন্ট সামারি দাও")
+  AI শুধু ওই ওয়ার্কস্পেসের আসল ডেটা পড়ে Evidence, Confidence Score ও Action Plan দেয়।
+  নিরাপত্তার জন্য AI কখনো নিজে লাইভ ওয়েবসাইট পরিবর্তন করতে পারে না (Read-Only)।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- LLM API: Gemini API / OpenAI API + Function Calling / RAG।
+- Tenant Context Guard: LLM-কে শুধু বর্তমান `organizationId`-এর ডেটা কনটেক্সট হিসেবে দেওয়া।
+
+--------------------------------------------------------------------------------
+[১৮-২২] এজেন্সি ক্লায়েন্ট, ক্লায়েন্ট পোর্টাল, টিম RBAC, হোয়াইট-লেবেল ও স্ট্যাটাস পেজ
+--------------------------------------------------------------------------------
+রুট: /dashboard/clients, /portal, /dashboard/team, /dashboard/white-label,
+     /dashboard/status-pages, /status
+
+কীভাবে কাজ করবে:
+- এজেন্সি ক্লায়েন্ট রেজিস্টার করে নির্দিষ্ট ওয়েবসাইট অ্যাসাইন করবে। ক্লায়েন্ট `/portal`-এ
+  লগইন করে শুধু নিজের সাইট, রিপোর্ট, ইনসিডেন্ট ও সাপোর্ট রিকোয়েস্ট দেখতে পারবে।
+- White-Label-এ এজেন্সি নিজের লোগো, কালার ও Custom Domain (`security.agency.com`) বসাবে।
+- Status Pages Manager থেকে পাবলিক বা প্রাইভেট স্ট্যাটাস পেজ ও Maintenance Notice দেওয়া যাবে।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Custom Domain SSL: Cloudflare for SaaS (Custom Hostnames API) — এতে ক্লায়েন্ট CNAME
+  বসালেই অটোমেটিক ফ্রি SSL সার্টিফিকেট ইস্যু হয়ে যাবে।
+- Dynamic Branding Middleware: Next.js Middleware দিয়ে `Host` হেডার পড়ে সংশ্লিষ্ট এজেন্সির
+  লোগো ও কালার লোড করা।
+
+--------------------------------------------------------------------------------
+[২৩-২৮] রিপোর্টিং, বিলিং, ইন্টিগ্রেশন, অডিট লগ, সুপার অ্যাডমিন ও সাপোর্ট
+--------------------------------------------------------------------------------
+রুট: /dashboard/reports, /dashboard/billing, /dashboard/integrations,
+     /dashboard/audit-logs, /dashboard/support, /admin/*
+
+কীভাবে কাজ করবে:
+- Branded PDF/CSV রিপোর্ট জেনারেট ও শিডিউলড ইমেইল ডেলিভারি।
+- Stripe / Paddle দিয়ে প্ল্যান সাবস্ক্রিপশন, প্রো-রেটেড আপগ্রেড, ইনভয়েস ও কুপন কোড।
+- Immutable Audit Log (কে কখন কী পরিবর্তন করেছে তার ৩৬৫ দিনের রেকর্ড)।
+- Super Admin Panel থেকে পুরো SaaS-এর MRR/ARR, ইউজার/অর্গ সাসপেন্ড, নো-কোড প্ল্যান লিমিট,
+  এবং ওয়ার্কার হেলথ নিয়ন্ত্রণ।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- PDF Generation: Playwright (`page.pdf()`) বা `@react-pdf/renderer` (White-label লোগো সহ)।
+- Billing: Stripe Billing + Webhook handler (`invoice.paid`, `customer.subscription.updated`)
+  এবং Entitlement Service (প্ল্যান অনুযায়ী সাইট/স্ক্যান লিমিট আটকাতে)।
+
+--------------------------------------------------------------------------------
+[২৯] ডোমেইন ও IP রেপুটেশন / ব্ল্যাকলিস্ট মনিটর ও [৩০] ডেভেলপার API হাব
+--------------------------------------------------------------------------------
+রুট: /dashboard/reputation, /dashboard/developer
+
+কীভাবে কাজ করবে:
+- ৬০+ ব্ল্যাকলিস্ট (Google Safe Browsing, Spamhaus, VirusTotal, AbuseIPDB) ও SPF/DKIM/DMARC চেক।
+- ডেভেলপাররা Scoped API Key (`ssp_live_...`) তৈরি ও HMAC-SHA256 সাইনড ওয়েবহুক টেস্ট করবে।
+
+ফুল ইমপ্লিমেন্ট করতে যা লাগবে:
+- Threat Feeds: Google Safe Browsing API v4, VirusTotal API, AbuseIPDB API, DNSBL lookup।
+- API Key Security: কী তৈরি হলে শুধু একবার দেখানো, ডেটাবেজে SHA-256 হ্যাশ সেভ রাখা।
+- Webhooks: প্রতিটি ওয়েবহুক রিকোয়েস্টে `X-SecureSitePro-Signature` (HMAC-SHA256) পাঠানো।
+
+================================================================================
+অংশ ৩: ৬টি NEXT-GEN GAME-CHANGER ফিচার (যেগুলো প্রোডাক্টকে অন্য লেভেলে নেবে)
+================================================================================
+
+[৩১] 1-Click AI Auto-Fix Pull Requests (/dashboard/auto-fix)
+- কীভাবে কাজ করবে: কোনো ওয়েবসাইটে `.env` এক্সপোজ বা CSP/HSTS মিসিং থাকলে এক ক্লিকে
+  Next.js / Nginx / Apache-এর ফিক্স কোড তৈরি করে সরাসরি GitHub/GitLab-এ Pull Request খুলবে।
+- ইমপ্লিমেন্ট করতে যা লাগবে: GitHub App (Octokit API) / GitLab OAuth — রিপোজিটরিতে
+  নতুন ব্রাঞ্চ তৈরি (`git/refs`), ফাইল আপডেট ও PR ওপেন করার পারমিশন।
+
+[৩২] Dark Web & Credential Leak Monitor (/dashboard/dark-web)
+- কীভাবে কাজ করবে: ক্লায়েন্টের ডোমেইন বা অ্যাডমিন ইমেইল কোনো ডেটা ব্রিচ বা স্টিলার লগে
+  ফাঁস হলে তাৎক্ষণিক অ্যালার্ট ও পাসওয়ার্ড রিসেট ট্র্যাকিং।
+- ইমপ্লিমেন্ট করতে যা লাগবে: Have I Been Pwned (HIBP) Domain Search API অথবা SpyCloud /
+  DeHashed Enterprise API ইন্টিগ্রেশন।
+
+[৩৩] Compliance Readiness Hub — GDPR / SOC 2 / ISO / PCI (/dashboard/compliance)
+- কীভাবে কাজ করবে: তোমার SSL, 2FA, Backup, Audit Log ও OWASP স্ক্যানের লাইভ ডেটা অটো-ম্যাপ
+  করে প্রতিটি কমপ্লায়েন্সের স্কোর (%) দেখাবে এবং Auditor Evidence Pack (.zip) এক্সপোর্ট করবে।
+- ইমপ্লিমেন্ট করতে যা লাগবে: Rule-Engine সার্ভিস যা প্রতিটি কন্ট্রোল (যেমন CC6.1 TLS 1.3)
+  লাইভ ডেটাবেজ স্ট্যাটাসের সাথে ম্যাচ করে এবং `archiver` প্যাকেজে PDF/JSON জিপ বানায়।
+
+[৩৪] Synthetic Multi-Step User Journey Monitor (/dashboard/synthetics)
+- কীভাবে কাজ করবে: প্রতি ১০-১৫ মিনিটে হেডলেস ব্রাউজার চালিয়ে `Homepage -> Add to Cart ->
+  Checkout` বা `Login -> Dashboard` ফ্লো স্টেপ-বাই-স্টেপ টেস্ট করবে ও প্রতিটি ধাপের ms মাপবে।
+- ইমপ্লিমেন্ট করতে যা লাগবে: Playwright worker pool (Dockerized Chromium) + BullMQ।
+
+[৩৫] Embeddable Live "Verified Secure" Trust Badge (/dashboard/trust-badge)
+- কীভাবে কাজ করবে: ক্লায়েন্ট একটা ছোট `<script>` ট্যাগ সাইটের ফুটারে বসালে লাইভ
+  "Verified Secure · 99.98% Uptime · Protected by SecureSitePro" ব্যাজ দেখাবে।
+- ইমপ্লিমেন্ট করতে যা লাগবে: Edge Cached Public API (`GET /api/v1/public/badge/:domain`)
+  + Cloudflare CDN-এ হোস্ট করা হালকা `badge.js` (~3KB) যা ক্লিক করলে ভেরিফিকেশন পেজে নেবে।
+
+[৩৬] Competitor Speed & Security Benchmark (/dashboard/benchmark)
+- কীভাবে কাজ করবে: নিজের সাইটের পাশাপাশি কম্পিটিটর সাইটের পাবলিক LCP, SSL Grade ও
+  Security Score তুলনা করে চার্ট ও Agency Pitch PDF তৈরি করবে।
+- ইমপ্লিমেন্ট করতে যা লাগবে: Passive Probe Engine (SSRF-safe public HTTP + PageSpeed API)
+  — মনে রাখবে কম্পিটিটর সাইটে কখনো Active Vulnerability Scan চালানো যাবে না, শুধু পাবলিক
+  স্পিড ও হেডার বেঞ্চমার্ক হবে।
+
+================================================================================
+অংশ ৪: প্রোডাকশন ডিপ্লয়মেন্ট ও স্কেলিং চেকলিস্ট
+================================================================================
+১. Frontend (Next.js)     : Vercel অথবা Cloudflare Pages / Docker
+২. Backend API (NestJS)   : Railway / Render / AWS ECS / DigitalOcean App Platform
+৩. Database               : Neon / Supabase / AWS RDS (PostgreSQL + Daily Backup)
+৪. Queue & Cache          : Upstash Redis অথবা Managed Redis (BullMQ ওয়ার্কারের জন্য)
+৫. File Storage           : Cloudflare R2 (Zero egress fee — রিপোর্ট, ব্যাকআপ, স্ক্রিনশট)
+৬. Custom Domains (SSL)   : Cloudflare for SaaS
+৭. Payments               : Stripe (Global) / Paddle (Merchant of Record — Tax/VAT অটো)
+৮. Error & System Logs    : Sentry + OpenTelemetry / Grafana
+
+================================================================================
+নোট: শুরুতে সব ৩৬টি ফিচারের ব্যাকএন্ড একদিনে বানাতে যেও না।
+- Phase 1 (Launch): Auth + 2FA + Orgs + Websites + Uptime + SSL/DNS + Passive Security + Billing
+- Phase 2 (Agency): Clients + Client Portal + White-Label + Branded PDF + Status Pages + Alerts
+- Phase 3 (Scale) : OWASP Scanner + API Monitor + AI Assistant + Auto-Fix PR + Synthetics + Dark Web
+================================================================================
