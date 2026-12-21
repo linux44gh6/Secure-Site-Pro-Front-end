@@ -47,9 +47,13 @@ export const backendApi = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
-  runSafeScan: (url: string, authorized: boolean) =>
+  runSafeScan: (url: string, authorized: boolean, profile: "SAFE" | "DEEP" = "DEEP") =>
     apiRequest<any>("/security/scans", {
       method: "POST",
-      body: JSON.stringify({ url, authorized }),
+      body: JSON.stringify({ url, authorized, profile }),
     }),
+  getHealth: () => apiRequest<any>("/health"),
+  enqueueAllJobs: () => apiRequest<any>("/monitoring/jobs/enqueue-all", { method: "POST" }),
+  verifyWebsite: (id: string) => apiRequest<any>(`/websites/${id}/verify`, { method: "POST" }),
+  removeWebsite: (id: string) => apiRequest<any>(`/websites/${id}`, { method: "DELETE" }),
 };

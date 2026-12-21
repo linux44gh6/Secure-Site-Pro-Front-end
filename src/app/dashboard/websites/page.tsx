@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ExternalLink, Plus, Search, Shield, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, Plus, Search, Shield, Trash2, X } from "lucide-react";
 import { WEBSITES, type Website } from "@/lib/mock-data";
 import { backendApi } from "@/lib/api";
 import { StatusBadge } from "@/components/ui/Badges";
@@ -153,13 +153,23 @@ export default function WebsitesPage() {
                 <td className="px-4 py-3.5">
                   <StatusBadge status={site.sslStatus} />
                 </td>
-                <td className="px-4 py-3.5 text-right">
+                <td className="px-4 py-3.5 text-right space-x-1.5">
                   <Link
                     href={`/dashboard/websites/${site.id}`}
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 font-medium hover:border-blue-500/50 hover:text-blue-500"
                   >
                     Inspect <ExternalLink className="h-3 w-3" />
                   </Link>
+                  <button
+                    onClick={async () => {
+                      await backendApi.removeWebsite(site.id);
+                      setSites((prev) => prev.filter((s) => s.id !== site.id));
+                    }}
+                    title="Remove website"
+                    className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-800 p-1.5 text-slate-400 hover:border-red-500/50 hover:text-red-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </td>
               </tr>
             ))}

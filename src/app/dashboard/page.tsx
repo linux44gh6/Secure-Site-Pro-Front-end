@@ -6,6 +6,8 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
+  Circle,
   Clock,
   Download,
   Gauge,
@@ -33,6 +35,16 @@ export default function DashboardOverviewPage() {
   const { workspace } = useApp();
   const [dateRange, setDateRange] = useState("7d");
   const [exported, setExported] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(true);
+
+  const onboardingSteps = [
+    { label: "Add first website URL", href: "/dashboard/websites", done: true },
+    { label: "Verify domain ownership", href: "/dashboard/websites", done: true },
+    { label: "Enable 2FA Authenticator", href: "/dashboard/settings", done: false },
+    { label: "Install Own Threat Sensor", href: "/dashboard/threat-sensor", done: false },
+    { label: "Connect Alert Channels", href: "/dashboard/integrations", done: true },
+    { label: "Configure White-Label", href: "/dashboard/white-label", done: false },
+  ];
 
   const onlineCount = WEBSITES.filter((w) => w.status === "Online").length;
   const offlineCount = WEBSITES.filter((w) => w.status === "Offline").length;
@@ -74,6 +86,40 @@ export default function DashboardOverviewPage() {
           </button>
         </div>
       </div>
+
+      {/* Interactive 6-Step Client Onboarding Guide */}
+      {showOnboarding && (
+        <div className="surface-card p-5 space-y-3 border-blue-500/25">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold">Quick Setup Progress (3 of 6 Completed)</h2>
+              <p className="text-xs text-slate-500">Complete these steps to unlock full active defense, 2FA & agency white-labeling.</p>
+            </div>
+            <button onClick={() => setShowOnboarding(false)} className="text-xs text-slate-400 hover:text-white">
+              Dismiss
+            </button>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {onboardingSteps.map((st) => (
+              <Link
+                key={st.label}
+                href={st.href}
+                className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#081020] px-3.5 py-2.5 text-xs hover:border-blue-500/40 transition-colors"
+              >
+                <span className="flex items-center gap-2 font-medium">
+                  {st.done ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                  ) : (
+                    <Circle className="h-4 w-4 text-slate-400 shrink-0" />
+                  )}
+                  <span className={st.done ? "line-through text-slate-400" : ""}>{st.label}</span>
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Primary KPI Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
