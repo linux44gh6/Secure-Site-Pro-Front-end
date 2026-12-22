@@ -33,6 +33,7 @@ import {
   HelpCircle,
   LayoutDashboard,
   Lock,
+  LogOut,
   Menu,
   Moon,
   Palette,
@@ -126,7 +127,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
 export function CustomerShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { theme, toggleTheme, workspace, setWorkspace, workspaces } = useApp();
+  const { theme, toggleTheme, workspace, setWorkspace, workspaces, user, logout } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
@@ -394,15 +395,42 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            <Link
-              href="/dashboard/settings"
-              className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 pl-1.5 pr-2.5 py-1 hover:border-blue-500/40"
-            >
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-cyan-500 text-xs font-bold text-white">
-                MH
+            {user ? (
+              <div className="flex items-center gap-1.5">
+                <Link
+                  href="/dashboard/settings"
+                  className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 pl-1.5 pr-2.5 py-1 hover:border-blue-500/40"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-cyan-500 text-xs font-bold text-white uppercase">
+                    {user.fullName
+                      .split(" ")
+                      .map((p) => p[0])
+                      .join("")
+                      .slice(0, 2)}
+                  </div>
+                  <span className="hidden xl:block text-xs font-medium text-slate-700 dark:text-slate-200">
+                    {user.fullName}
+                  </span>
+                </Link>
+                <button
+                  onClick={async () => {
+                    await logout();
+                    router.push("/login");
+                  }}
+                  title="Sign out"
+                  className="rounded-lg border border-slate-200 dark:border-slate-800 p-2 text-slate-500 hover:border-red-500/40 hover:text-red-500"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
               </div>
-              <span className="hidden xl:block text-xs font-medium text-slate-700 dark:text-slate-200">Milon H.</span>
-            </Link>
+            ) : (
+              <Link
+                href="/login"
+                className="rounded-xl border border-blue-500/40 bg-blue-600/10 px-3 py-1.5 text-xs font-semibold text-blue-500 hover:bg-blue-600 hover:text-white transition-colors"
+              >
+                Sign In
+              </Link>
+            )}
           </div>
         </header>
 

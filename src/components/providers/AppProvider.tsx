@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { WORKSPACES, type Workspace } from "@/lib/mock-data";
+import { backendApi, getAuthToken, setAuthToken, type AuthUser } from "@/lib/api";
 
 interface AppContextType {
   theme: "dark" | "light";
@@ -10,6 +11,10 @@ interface AppContextType {
   workspace: Workspace;
   setWorkspace: (ws: Workspace) => void;
   workspaces: Workspace[];
+  user: AuthUser | null;
+  authLoading: boolean;
+  setAuthSession: (token: string, user: AuthUser, workspaces?: Workspace[]) => void;
+  logout: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -20,7 +25,10 @@ type ViewTransitionDoc = Document & {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [workspaces, setWorkspaces] = useState<Workspace[]>(WORKSPACES);
   const [workspace, setWorkspace] = useState<Workspace>(WORKSPACES[0]);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const lastClickPos = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -33,6 +41,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       lastClickPos.current = { x: e.clientX, y: e.clientY };
     };
     window.addEventListener("pointerdown", onPointerDown, { passive: true });
+
+    // Hydrate real authenticated user from PostgreSQL via Bearer JWT
+    const token = getAuthToken();
+    if (token) {
+      backendApi.getMe().then((res) => {
+        if (res.ok) {
+          setUser(res.data.user);
+          if (res.data.workspaces?.length) {
+            setWorkspaces(res.data.workspaces);
+            setWorkspace(res.data.workspaces[0]);
+          }
+        } else if (res.status === 401) {
+          setAuthToken(null);
+          setUser(null);
+        }
+        setAuthLoading(false);
+      });
+    } else {
+      setAuthLoading(false);
+    }
+
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, []);
 
@@ -46,13 +75,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.localStorage.setItem("ssp-theme", theme);
   }, [theme]);
 
+  const setAuthSession = (token: string, nextUser: AuthUser, nextWorkspaces?: Workspace[]) => {
+    setAuthToken(token);
+    setUser(nextUser);
+    if (nextWorkspaces && nextWorkspaces.length > 0) {
+      setWorkspaces(nextWorkspaces);
+      setWorkspace(nextWorkspaces[0]);
+    }
+  };
+
+  const logout = async () => {
+    await backendApi.logout().catch(() => null);
+    setAuthToken(null);
+    setUser(null);
+    setWorkspaces(WORKSPACES);
+    setWorkspace(WORKSPACES[0]);
+  };
+
   const spawnGlowRing = (x: number, y: number, endRadius: number, nextTheme: "dark" | "light") => {
     const ring = document.createElement("div");
     const size = endRadius * 2;
     const glowColor =
       nextTheme === "light"
-        ? "rgba(245, 158, 11, 0.55)" // Warm golden sun glow for Day mode
-        : "rgba(6, 182, 212, 0.65)"; // Cyber cyan glow for Night mode
+        ? "rgba(245, 158, 11, 0.55)"
+        : "rgba(6, 182, 212, 0.65)";
 
     ring.style.position = "fixed";
     ring.style.left = `${x - endRadius}px`;
@@ -107,10 +153,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
 
       transition.ready.then(() => {
-        // Glowing wave edge ring
         spawnGlowRing(x, y, endRadius, nextTheme);
 
-        // Slow, silky circular reveal for the new theme
         document.documentElement.animate(
           {
             clipPath: [
@@ -126,7 +170,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         );
 
-        // Subtle depth zoom-out on the outgoing theme
         document.documentElement.animate(
           {
             transform: ["scale(1)", "scale(0.985)"],
@@ -142,7 +185,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Smooth CSS fallback for browsers without View Transitions API
     const root = document.documentElement;
     root.classList.add("theme-transitioning");
     setTheme(nextTheme);
@@ -152,7 +194,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AppContext.Provider value={{ theme, toggleTheme, workspace, setWorkspace, workspaces: WORKSPACES }}>
+    <AppContext.Provider
+      value={{
+        theme,
+        toggleTheme,
+        workspace,
+        setWorkspace,
+        workspaces,
+        user,
+        authLoading,
+        setAuthSession,
+        logout,
+      }}
+    >
       {children}
     </AppContext.Provider>
   );
