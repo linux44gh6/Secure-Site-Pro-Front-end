@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { backendApi } from "@/lib/api";
 import {
   Activity,
   AlertOctagon,
@@ -59,6 +60,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { theme, toggleTheme } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [apiOnline, setApiOnline] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    backendApi.getHealth().then((res) => setApiOnline(res.ok));
+  }, []);
 
   const navContent = (
     <div className="flex h-full flex-col">
@@ -132,8 +138,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-emerald-500 font-medium">
-              <Activity className="h-3.5 w-3.5" /> 48/48 Workers Healthy
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-medium ${
+                apiOnline === null ? "text-slate-400" : apiOnline ? "text-emerald-500" : "text-red-400"
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              {apiOnline === null ? "Checking API..." : apiOnline ? "Backend API Online" : "Backend API Offline"}
             </span>
             <button
               onClick={toggleTheme}

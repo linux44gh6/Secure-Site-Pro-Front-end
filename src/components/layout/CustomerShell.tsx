@@ -55,7 +55,7 @@ import {
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { useApp } from "@/components/providers/AppProvider";
 import { cn } from "@/lib/utils";
-import { INCIDENTS, WEBSITES } from "@/lib/mock-data";
+import { INCIDENTS } from "@/lib/mock-data";
 
 interface NavItem {
   name: string;
@@ -70,7 +70,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "MAIN",
     items: [
       { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-      { name: "Websites", href: "/dashboard/websites", icon: Globe, badge: "6" },
+      { name: "Websites", href: "/dashboard/websites", icon: Globe },
       { name: "Security Center", href: "/dashboard/security", icon: Shield },
       { name: "Threat Sensor & WAF", href: "/dashboard/threat-sensor", icon: Radar, badge: "Live" },
       { name: "Vulnerability Scanner", href: "/dashboard/vulnerabilities", icon: ShieldAlert, badge: "2" },
@@ -152,11 +152,6 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
 
   const allNavItems = NAV_GROUPS.flatMap((g) => g.items);
   const filteredNav = allNavItems.filter((i) => i.name.toLowerCase().includes(cmdQuery.toLowerCase()));
-  const filteredSites = WEBSITES.filter(
-    (w) =>
-      w.name.toLowerCase().includes(cmdQuery.toLowerCase()) ||
-      w.domain.toLowerCase().includes(cmdQuery.toLowerCase())
-  );
 
   const renderSidebarContent = (isMobile = false) => (
     <div className="flex h-full flex-col">
@@ -453,25 +448,6 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                   );
                 })}
               </div>
-              {filteredSites.length > 0 && (
-                <div>
-                  <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Websites</p>
-                  {filteredSites.map((site) => (
-                    <button
-                      key={site.id}
-                      onClick={() => {
-                        router.push(`/dashboard/websites/${site.id}`);
-                        setCmdOpen(false);
-                        setCmdQuery("");
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs hover:bg-blue-600 hover:text-white"
-                    >
-                      <span className="font-medium">{site.name}</span>
-                      <span className="font-mono text-[11px] opacity-70">{site.domain}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
         </div>

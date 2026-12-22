@@ -116,37 +116,36 @@ export default function HomePage() {
     securityScore: number;
   } | null>(null);
 
+  const [probeError, setProbeError] = useState<string | null>(null);
+
   const runQuickCheck = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickUrl.trim()) return;
+    const raw = quickUrl.trim();
+    if (!raw || !raw.includes(".")) {
+      setProbeResult(null);
+      setProbeError("Invalid website URL. Please enter a valid domain like https://example.com.");
+      return;
+    }
     setProbing(true);
     setProbeResult(null);
-    const live = await backendApi.probeUrl(quickUrl.trim());
-    if (live) {
-      setProbeResult({
-        domain: live.domain,
-        isUp: live.isUp,
-        statusCode: live.statusCode,
-        responseTimeMs: live.responseTimeMs,
-        sslGrade: live.ssl?.grade || "A",
-        securityScore: live.passiveSecurityScore ?? 88,
-      });
+    setProbeError(null);
+
+    const res = await backendApi.probeUrl(raw);
+    if (!res.ok) {
+      setProbeError(res.error);
       setProbing(false);
       return;
     }
-    // Instant local preview when backend is not running
-    const cleanDomain = quickUrl.trim().replace(/^https?:\/\//, "").split("/")[0];
-    setTimeout(() => {
-      setProbeResult({
-        domain: cleanDomain,
-        isUp: true,
-        statusCode: 200,
-        responseTimeMs: 124,
-        sslGrade: "A+",
-        securityScore: 92,
-      });
-      setProbing(false);
-    }, 650);
+
+    setProbeResult({
+      domain: res.data.domain,
+      isUp: res.data.isUp,
+      statusCode: res.data.statusCode,
+      responseTimeMs: res.data.responseTimeMs,
+      sslGrade: res.data.ssl?.grade || "F",
+      securityScore: res.data.passiveSecurityScore ?? 0,
+    });
+    setProbing(false);
   };
 
   return (
@@ -256,6 +255,12 @@ export default function HomePage() {
                 {probing ? "Probing..." : "Instant Live Check"}
               </button>
             </form>
+
+            {probeError && (
+              <div className="mt-4 mx-auto max-w-xl animate-fade-up rounded-2xl border border-red-500/35 bg-red-500/10 backdrop-blur-md p-3.5 text-left text-xs text-red-400">
+                <strong>Check Failed:</strong> {probeError}
+              </div>
+            )}
 
             {probeResult && (
               <div className="mt-4 mx-auto max-w-xl animate-fade-up rounded-2xl border border-emerald-500/30 bg-white/95 dark:bg-[#0c1427]/95 backdrop-blur-md p-4 text-left shadow-lg">

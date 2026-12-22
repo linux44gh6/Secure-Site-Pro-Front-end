@@ -32,43 +32,51 @@ export default function VulnerabilityScannerPage() {
   const [progress, setProgress] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
   const [liveReport, setLiveReport] = useState<any | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
 
   const runScan = async () => {
     if (!authorized || scanning) return;
+    const raw = target.trim();
+    if (!raw || !raw.includes(".")) {
+      setLiveReport(null);
+      setScanError("Invalid website URL. Please enter a valid domain like https://example.com.");
+      return;
+    }
+
+    const normalizedUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    try {
+      const parsed = new URL(normalizedUrl);
+      if (!parsed.hostname.includes(".")) throw new Error("Invalid domain");
+    } catch {
+      setLiveReport(null);
+      setScanError("Invalid website URL format. Please enter a valid domain like https://example.com.");
+      return;
+    }
+
     setScanning(true);
     setLiveReport(null);
-    setProgress(15);
-    setLogs([`[INIT] Target: https://${target} (Profile: ${profile} · ${profile === "DEEP" ? "25" : "15"} req/sec)`]);
+    setScanError(null);
+    setProgress(20);
+    setLogs([`[INIT] Target: ${normalizedUrl} (Profile: ${profile} · ${profile === "DEEP" ? "25" : "15"} req/sec)`]);
 
-    const apiPromise = backendApi.runSafeScan(`https://${target}`, true, profile);
+    const res = await backendApi.runSafeScan(normalizedUrl, true, profile);
 
-    SCAN_STEPS.forEach((step, idx) => {
-      setTimeout(() => {
-        setLogs((prev) => [...prev, `[STEP ${idx + 1}/5] ${step}`]);
-        setProgress(Math.min(95, (idx + 1) * 19));
-      }, (idx + 1) * 280);
-    });
-
-    const apiResult = await apiPromise;
-    setTimeout(() => {
-      setProgress(100);
+    if (!res.ok) {
       setScanning(false);
-      setLiveReport(
-        apiResult || {
-          target,
-          profile,
-          passiveSecurityScore: 84,
-          sslGrade: "A+",
-          wafDetected: { detected: true, provider: "Cloudflare WAF / Edge" },
-          fingerprintLeaks: { leakingVersion: false, serverHeader: "cloudflare" },
-          cookieAudit: { totalSetCookies: 3, missingHttpOnly: 1, missingSecure: 0, missingSameSite: 1 },
-          corsAudit: { misconfigured: false },
-          emailSecurity: { spfPresent: true, dmarcPresent: true },
-          missingHeaders: ["permissionsPolicy"],
-          riskWarnings: ["1 cookie missing HttpOnly flag", "Missing Permissions-Policy header"],
-        }
-      );
-    }, 1500);
+      setProgress(0);
+      setLogs((prev) => [...prev, `[ERROR] ${res.error}`]);
+      setScanError(res.error);
+      return;
+    }
+
+    setLogs((prev) => [
+      ...prev,
+      ...SCAN_STEPS.map((s, idx) => `[STEP ${idx + 1}/5] ${s}`),
+      `[DONE] Verified live response from SecureSitePro Backend.`,
+    ]);
+    setProgress(100);
+    setScanning(false);
+    setLiveReport({ ...res.data, _source: "LIVE_BACKEND" });
   };
 
   return (
@@ -177,6 +185,16 @@ export default function VulnerabilityScannerPage() {
           </div>
         )}
 
+        {scanError && (
+          <div className="animate-fade-up rounded-2xl border border-red-500/35 bg-red-500/10 p-4 flex items-start gap-3 text-xs text-red-500">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Scan Rejected / Failed</p>
+              <p className="mt-0.5">{scanError}</p>
+            </div>
+          </div>
+        )}
+
         {/* Enterprise Deep Scan Result Breakdown */}
         {liveReport && (
           <div className="animate-fade-up rounded-2xl border border-blue-500/30 bg-slate-50 dark:bg-[#081020] p-5 space-y-4">
@@ -188,6 +206,15 @@ export default function VulnerabilityScannerPage() {
                 </h3>
               </div>
               <div className="flex items-center gap-2 text-xs font-mono">
+                <span
+                  className={`rounded-lg px-2.5 py-1 font-bold ${
+                    liveReport._source === "LIVE_BACKEND"
+                      ? "bg-emerald-500/15 text-emerald-500"
+                      : "bg-amber-500/15 text-amber-500"
+                  }`}
+                >
+                  {liveReport._source === "LIVE_BACKEND" ? "● Live API" : "○ Demo Fallback"}
+                </span>
                 <span className="rounded-lg bg-blue-500/15 px-2.5 py-1 font-bold text-blue-500">
                   Score: {liveReport.passiveSecurityScore}/100
                 </span>

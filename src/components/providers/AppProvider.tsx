@@ -1,6 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { WORKSPACES, type Workspace } from "@/lib/mock-data";
 
 interface AppContextType {
@@ -13,9 +14,27 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+type ViewTransitionDoc = Document & {
+  startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+};
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [workspace, setWorkspace] = useState<Workspace>(WORKSPACES[0]);
+  const lastClickPos = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("ssp-theme");
+    if (saved === "light" || saved === "dark") {
+      setTheme(saved);
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      lastClickPos.current = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -24,9 +43,113 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } else {
       root.classList.remove("dark");
     }
+    window.localStorage.setItem("ssp-theme", theme);
   }, [theme]);
 
-  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  const spawnGlowRing = (x: number, y: number, endRadius: number, nextTheme: "dark" | "light") => {
+    const ring = document.createElement("div");
+    const size = endRadius * 2;
+    const glowColor =
+      nextTheme === "light"
+        ? "rgba(245, 158, 11, 0.55)" // Warm golden sun glow for Day mode
+        : "rgba(6, 182, 212, 0.65)"; // Cyber cyan glow for Night mode
+
+    ring.style.position = "fixed";
+    ring.style.left = `${x - endRadius}px`;
+    ring.style.top = `${y - endRadius}px`;
+    ring.style.width = `${size}px`;
+    ring.style.height = `${size}px`;
+    ring.style.borderRadius = "9999px";
+    ring.style.pointerEvents = "none";
+    ring.style.zIndex = "99999";
+    ring.style.border = `2px solid ${glowColor}`;
+    ring.style.boxShadow = `0 0 42px 8px ${glowColor}, inset 0 0 36px 4px ${glowColor}`;
+    ring.style.willChange = "transform, opacity";
+
+    document.body.appendChild(ring);
+
+    const anim = ring.animate(
+      [
+        { transform: "scale(0.01)", opacity: 0.95 },
+        { transform: "scale(0.62)", opacity: 0.55, offset: 0.55 },
+        { transform: "scale(1.04)", opacity: 0 },
+      ],
+      {
+        duration: 1080,
+        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        fill: "forwards",
+      }
+    );
+
+    anim.onfinish = () => ring.remove();
+  };
+
+  const toggleTheme = () => {
+    const nextTheme: "dark" | "light" = theme === "dark" ? "light" : "dark";
+    const doc = document as ViewTransitionDoc;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (doc.startViewTransition && !prefersReduced) {
+      const x = lastClickPos.current?.x ?? window.innerWidth - 48;
+      const y = lastClickPos.current?.y ?? 32;
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+
+      const transition = doc.startViewTransition(() => {
+        flushSync(() => {
+          setTheme(nextTheme);
+        });
+        document.documentElement.classList.toggle("dark", nextTheme === "dark");
+      });
+
+      transition.ready.then(() => {
+        // Glowing wave edge ring
+        spawnGlowRing(x, y, endRadius, nextTheme);
+
+        // Slow, silky circular reveal for the new theme
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+            filter: ["brightness(1.12)", "brightness(1)"],
+          },
+          {
+            duration: 1050,
+            easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+            pseudoElement: "::view-transition-new(root)",
+          }
+        );
+
+        // Subtle depth zoom-out on the outgoing theme
+        document.documentElement.animate(
+          {
+            transform: ["scale(1)", "scale(0.985)"],
+            opacity: [1, 0.85],
+          },
+          {
+            duration: 1050,
+            easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+            pseudoElement: "::view-transition-old(root)",
+          }
+        );
+      });
+      return;
+    }
+
+    // Smooth CSS fallback for browsers without View Transitions API
+    const root = document.documentElement;
+    root.classList.add("theme-transitioning");
+    setTheme(nextTheme);
+    window.setTimeout(() => {
+      root.classList.remove("theme-transitioning");
+    }, 650);
+  };
 
   return (
     <AppContext.Provider value={{ theme, toggleTheme, workspace, setWorkspace, workspaces: WORKSPACES }}>
