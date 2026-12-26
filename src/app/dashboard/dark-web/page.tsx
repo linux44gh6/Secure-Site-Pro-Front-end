@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -11,10 +11,12 @@ import {
   KeyRound,
   Loader2,
   Mail,
+  Radar,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import { backendApi } from "@/lib/api";
+import { useApp } from "@/components/providers/AppProvider";
 
 function analyzePasswordStrength(pw: string) {
   let pool = 0;
@@ -37,6 +39,42 @@ function analyzePasswordStrength(pw: string) {
 }
 
 export default function DarkWebMonitorPage() {
+  const { workspace } = useApp();
+
+  // 0. Verified Domain Continuous Breach Watch
+  const [verifiedCount, setVerifiedCount] = useState<number>(0);
+  const [runningWatch, setRunningWatch] = useState(false);
+  const [watchError, setWatchError] = useState<string | null>(null);
+  const [watchResult, setWatchResult] = useState<{
+    schedule: string;
+    checkedDomains: number;
+    newAlertsTriggered: number;
+    results: { domain: string; breachCount: number; newIncidents: number; status: string }[];
+  } | null>(null);
+
+  const loadVerifiedCount = useCallback(async () => {
+    const res = await backendApi.getWebsites(workspace.id);
+    if (res.ok) {
+      setVerifiedCount((res.data.websites || []).filter((w) => w.verified).length);
+    }
+  }, [workspace.id]);
+
+  useEffect(() => {
+    loadVerifiedCount();
+  }, [loadVerifiedCount]);
+
+  const handleRunWatch = async () => {
+    setRunningWatch(true);
+    setWatchError(null);
+    const res = await backendApi.runVerifiedBreachWatch(workspace.id);
+    setRunningWatch(false);
+    if (!res.ok) {
+      setWatchError(res.error);
+      return;
+    }
+    setWatchResult(res.data);
+  };
+
   // 1. Free HIBP Pwned Passwords (k-Anonymity) + Local Strength Analysis
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -70,6 +108,28 @@ export default function DarkWebMonitorPage() {
       error?: string;
     }[]
   >([]);
+
+  // 2. Domain Public Data Breach Lookup (HIBP Free Catalog)
+  const [breachDomain, setBreachDomain] = useState("");
+  const [checkingBreachDomain, setCheckingBreachDomain] = useState(false);
+  const [breachDomainError, setBreachDomainError] = useState<string | null>(null);
+  const [breachDomainResult, setBreachDomainResult] = useState<{
+    source: string;
+    domain: string;
+    breached: boolean;
+    breachCount: number;
+    totalExposedRecords: number;
+    breaches: {
+      name: string;
+      domain: string;
+      breachDate: string;
+      pwnCount: number;
+      dataClasses: string[];
+      isVerified: boolean;
+      isSensitive: boolean;
+    }[];
+    note: string;
+  } | null>(null);
 
   // 3. Domain Exposed Secrets & Backup File Scanner
   const [domainInput, setDomainInput] = useState("");
@@ -155,6 +215,21 @@ export default function DarkWebMonitorPage() {
     setCheckingEmails(false);
   };
 
+  const handleCheckDomainBreaches = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!breachDomain.trim()) return;
+    setCheckingBreachDomain(true);
+    setBreachDomainError(null);
+    setBreachDomainResult(null);
+    const res = await backendApi.checkDomainBreaches(breachDomain.trim());
+    setCheckingBreachDomain(false);
+    if (!res.ok) {
+      setBreachDomainError(res.error);
+      return;
+    }
+    setBreachDomainResult(res.data);
+  };
+
   const handleScanDomain = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!domainInput.trim()) return;
@@ -185,6 +260,64 @@ export default function DarkWebMonitorPage() {
         <p className="text-xs text-slate-500 mt-1">
           Password leak & entropy audit (HIBP k-Anonymity), bulk email breach lookup (XposedOrNot), and live exposed secrets/backup scanner.
         </p>
+      </div>
+
+      {/* 0. Continuous Verified-Domain Breach Watch */}
+      <div className="surface-card p-6 space-y-4 border-emerald-500/25">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <Radar className="h-4 w-4 text-emerald-500" /> Continuous Verified-Domain Breach Watch
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Automatically checks all DNS-verified domains every <strong className="text-slate-300">6 hours</strong>. If a new breach is detected, creates a Critical Incident & sends Telegram/Webhook alerts immediately.
+            </p>
+          </div>
+          <button
+            onClick={handleRunWatch}
+            disabled={runningWatch}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+          >
+            {runningWatch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radar className="h-3.5 w-3.5" />}
+            {runningWatch ? "Checking Verified Domains..." : `Run Watch Now (${verifiedCount} Verified)`}
+          </button>
+        </div>
+
+        {watchError && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-400">
+            {watchError}
+          </div>
+        )}
+
+        {watchResult && (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-emerald-400">
+              <span>
+                Checked {watchResult.checkedDomains} verified domain(s) · {watchResult.newAlertsTriggered} new alert(s) triggered
+              </span>
+              <span className="font-mono text-[10px] opacity-80">{watchResult.schedule}</span>
+            </div>
+            {watchResult.results.length === 0 ? (
+              <p className="text-slate-400">
+                No verified domains yet. Verify domain ownership via DNS TXT on /dashboard/websites to enable automatic 24/7 breach watch.
+              </p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {watchResult.results.map((r) => (
+                  <div
+                    key={r.domain}
+                    className="rounded-lg bg-slate-950/70 border border-slate-800 px-3 py-2 flex items-center justify-between"
+                  >
+                    <span className="font-mono text-cyan-400">{r.domain}</span>
+                    <span className={r.breachCount > 0 ? "text-red-400 font-bold" : "text-emerald-500 font-semibold"}>
+                      {r.status !== "checked" ? r.status : `${r.breachCount} breach(es) · ${r.newIncidents} new alert`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 1. Password Leak + Strength Meter */}
@@ -290,6 +423,97 @@ export default function DarkWebMonitorPage() {
             <p className="font-mono text-[11px] opacity-80">
               Source: {pwResult.source} · SHA-1 prefix sent: {pwResult.prefixSent}***
             </p>
+          </div>
+        )}
+      </div>
+
+      {/* 1.5. Domain Public Data Breach Lookup (HIBP Free) */}
+      <div className="surface-card p-6 space-y-4">
+        <div>
+          <h2 className="text-sm font-bold flex items-center gap-2">
+            <Globe className="h-4 w-4 text-red-400" /> Domain Public Breach & Leaked Records Lookup
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Enter a domain name (e.g. <span className="font-mono">adobe.com</span>, <span className="font-mono">linkedin.com</span>, <span className="font-mono">dropbox.com</span>) to see total leaked records, breach dates & exposed data types.
+          </p>
+        </div>
+
+        <form onSubmit={handleCheckDomainBreaches} className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[240px]">
+            <Globe className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              value={breachDomain}
+              onChange={(e) => setBreachDomain(e.target.value)}
+              placeholder="adobe.com"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent pl-9 pr-3.5 py-2.5 text-xs font-mono outline-none focus:border-red-500"
+              required
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={checkingBreachDomain}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-red-500 disabled:opacity-60"
+          >
+            {checkingBreachDomain ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}
+            Check Domain Breaches
+          </button>
+        </form>
+
+        {breachDomainError && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 flex items-center gap-2 text-xs text-red-400">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{breachDomainError}</span>
+          </div>
+        )}
+
+        {breachDomainResult && (
+          <div className="space-y-3">
+            <div
+              className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                breachDomainResult.breached
+                  ? "border-red-500/30 bg-red-500/10 text-red-400"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
+              }`}
+            >
+              <div className="flex items-center gap-2 font-bold">
+                {breachDomainResult.breached ? <ShieldAlert className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+                {breachDomainResult.breached
+                  ? `${breachDomainResult.domain}: ${breachDomainResult.breachCount} breach(es) · ${breachDomainResult.totalExposedRecords.toLocaleString()} total exposed records!`
+                  : `${breachDomainResult.domain}: 0 public domain breaches recorded in HIBP.`}
+              </div>
+              <span className="font-mono text-[10px] opacity-80">{breachDomainResult.source}</span>
+            </div>
+
+            {breachDomainResult.breaches.length > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {breachDomainResult.breaches.map((b) => (
+                  <div
+                    key={`${b.name}-${b.breachDate}`}
+                    className="rounded-xl border border-red-500/25 bg-slate-950/60 p-4 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-red-300">{b.name}</span>
+                      <span className="font-mono text-[11px] text-cyan-400">{b.breachDate}</span>
+                    </div>
+                    <p className="font-mono text-[11px] text-amber-400">
+                      {b.pwnCount.toLocaleString()} exposed accounts/records
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {b.dataClasses.map((dc) => (
+                        <span
+                          key={dc}
+                          className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300"
+                        >
+                          {dc}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-500">{breachDomainResult.note}</p>
           </div>
         )}
       </div>

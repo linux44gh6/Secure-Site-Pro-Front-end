@@ -475,6 +475,25 @@ export const backendApi = {
       }[];
       checkedAt: string;
     }>(`/nextgen/dark-web/check-email?email=${encodeURIComponent(email)}`),
+  checkDomainBreaches: (domain: string) =>
+    apiRequestStrict<{
+      source: string;
+      domain: string;
+      breached: boolean;
+      breachCount: number;
+      totalExposedRecords: number;
+      breaches: {
+        name: string;
+        domain: string;
+        breachDate: string;
+        pwnCount: number;
+        dataClasses: string[];
+        isVerified: boolean;
+        isSensitive: boolean;
+      }[];
+      note: string;
+      checkedAt: string;
+    }>(`/nextgen/dark-web/check-domain?domain=${encodeURIComponent(domain)}`),
   scanDomainExposure: (url: string) =>
     apiRequestStrict<{
       domain: string;
@@ -495,6 +514,17 @@ export const backendApi = {
     }>("/nextgen/dark-web/scan-domain", {
       method: "POST",
       body: JSON.stringify({ url }),
+    }),
+  runVerifiedBreachWatch: (orgId?: string) =>
+    apiRequestStrict<{
+      schedule: string;
+      checkedDomains: number;
+      newAlertsTriggered: number;
+      results: { domain: string; breachCount: number; newIncidents: number; status: string }[];
+      checkedAt: string;
+    }>("/monitoring/breach-watch/run", {
+      method: "POST",
+      organizationId: orgId,
     }),
   getHealth: () => apiRequestStrict<any>("/health"),
   enqueueAllJobs: () => apiRequestStrict<any>("/monitoring/jobs/enqueue-all", { method: "POST" }),
