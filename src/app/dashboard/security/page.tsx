@@ -1,61 +1,136 @@
 "use client";
 
-import React, { useState } from "react";
-import { CheckCircle2, FileWarning, Lock, Shield, ShieldAlert, X } from "lucide-react";
-import { SECURITY_FINDINGS, type SecurityFinding } from "@/lib/mock-data";
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Shield, X } from "lucide-react";
+import { backendApi } from "@/lib/api";
+import { useApp } from "@/components/providers/AppProvider";
 import { SeverityBadge, StatusBadge } from "@/components/ui/Badges";
 
+interface LiveFinding {
+  id: string;
+  websiteId: string;
+  websiteName: string;
+  domain: string;
+  category: string;
+  severity: string;
+  status: string;
+  title: string;
+  description: string;
+  evidence: string;
+  recommendation: string;
+  confidence: number;
+  detectedAt: string;
+}
+
 export default function SecurityCenterPage() {
-  const [findings, setFindings] = useState<SecurityFinding[]>(SECURITY_FINDINGS);
-  const [selected, setSelected] = useState<SecurityFinding | null>(null);
+  const { workspace } = useApp();
+  const [findings, setFindings] = useState<LiveFinding[]>([]);
+  const [score, setScore] = useState(0);
+  const [websiteCount, setWebsiteCount] = useState(0);
+  const [source, setSource] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<LiveFinding | null>(null);
   const [category, setCategory] = useState("All");
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const loadFindings = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const res = await backendApi.getFindings(workspace.id);
+    if (!res.ok) {
+      setError(res.error);
+      setFindings([]);
+    } else {
+      setFindings(res.data.findings || []);
+      setScore(res.data.workspaceSecurityScore || 0);
+      setWebsiteCount(res.data.websiteCount || 0);
+      setSource(res.data.source || "");
+    }
+    setLoading(false);
+  }, [workspace.id]);
+
+  useEffect(() => {
+    loadFindings();
+  }, [loadFindings]);
 
   const categories = ["All", "OWASP", "Exposed Files", "SSL/TLS", "Headers", "File Integrity", "DNS"];
   const filtered = findings.filter((f) => category === "All" || f.category === category);
 
-  const updateStatus = (id: string, status: SecurityFinding["status"]) => {
-    setFindings((prev) => prev.map((f) => (f.id === id ? { ...f, status } : f)));
-    if (selected?.id === id) setSelected({ ...selected, status });
+  const updateStatus = async (id: string, status: string) => {
+    setUpdatingId(id);
+    const res = await backendApi.updateFindingStatus(id, status, workspace.id);
+    setUpdatingId(null);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    setFindings((prev) => prev.map((f) => (f.id === id ? res.data.finding : f)));
+    if (selected?.id === id) setSelected(res.data.finding);
   };
 
+  const openCount = findings.filter((f) => f.status === "Open").length;
+  const criticalCount = findings.filter((f) => f.severity === "Critical" && f.status !== "Resolved").length;
+  const resolvedCount = findings.filter((f) => f.status === "Resolved").length;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-up">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Security Center</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">Security Center</h1>
+            <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500">
+              {source === "postgresql_primary" ? "PostgreSQL Live" : "Live API"}
+            </span>
+          </div>
           <p className="text-xs text-slate-500">
-            Continuous risk assessment, malware indicators, security headers, DNS security, and file integrity monitoring.
+            Evidence-backed security findings stored in PostgreSQL for {workspace.name}.
           </p>
         </div>
-        <div className="flex items-center gap-3 rounded-2xl border border-blue-500/30 bg-blue-500/10 px-4 py-2.5">
-          <Shield className="h-5 w-5 text-blue-500" />
-          <div>
-            <p className="text-[10px] uppercase font-semibold text-blue-400">Workspace Security Score</p>
-            <p className="text-lg font-extrabold text-blue-500">82 / 100</p>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={loadFindings}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2 text-xs font-semibold hover:border-blue-500/50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+          </button>
+          <div className="flex items-center gap-3 rounded-2xl border border-blue-500/30 bg-blue-500/10 px-4 py-2">
+            <Shield className="h-5 w-5 text-blue-500" />
+            <div>
+              <p className="text-[10px] uppercase font-semibold text-blue-400">Workspace Score</p>
+              <p className="text-lg font-extrabold text-blue-500">{score} / 100</p>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Security Submodules Summary */}
+      {error && (
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 flex items-center gap-2 text-xs text-red-400">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Summary KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
-          { title: "HTTP Security Headers", value: "4/6 Compliant", sub: "CSP & HSTS checks", icon: Shield, color: "text-blue-500" },
-          { title: "Malware & File Integrity", value: "1 Drift Alert", sub: "Authorized agent active", icon: FileWarning, color: "text-amber-500" },
-          { title: "HTTPS & TLS Posture", value: "1 Expired Cert", sub: "TLS 1.3 enforced on 5 sites", icon: Lock, color: "text-red-500" },
-          { title: "DNS Security (DNSSEC)", value: "96% Healthy", sub: "SPF, DKIM & DMARC monitored", icon: CheckCircle2, color: "text-emerald-500" },
-        ].map((card) => {
-          const Icon = card.icon;
-          return (
-            <div key={card.title} className="surface-card p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-500">{card.title}</span>
-                <Icon className={`h-4 w-4 ${card.color}`} />
-              </div>
-              <p className="mt-2 text-lg font-bold">{card.value}</p>
-              <p className="text-[11px] text-slate-400">{card.sub}</p>
-            </div>
-          );
-        })}
+        <div className="surface-card p-4">
+          <p className="text-xs text-slate-500">Monitored Websites</p>
+          <p className="mt-1 text-2xl font-bold">{websiteCount}</p>
+        </div>
+        <div className="surface-card p-4">
+          <p className="text-xs text-slate-500">Open Findings</p>
+          <p className="mt-1 text-2xl font-bold text-amber-500">{openCount}</p>
+        </div>
+        <div className="surface-card p-4">
+          <p className="text-xs text-slate-500">Critical Active</p>
+          <p className="mt-1 text-2xl font-bold text-red-500">{criticalCount}</p>
+        </div>
+        <div className="surface-card p-4">
+          <p className="text-xs text-slate-500">Resolved Findings</p>
+          <p className="mt-1 text-2xl font-bold text-emerald-500">{resolvedCount}</p>
+        </div>
       </div>
 
       {/* Category Filters */}
@@ -77,42 +152,60 @@ export default function SecurityCenterPage() {
 
       {/* Findings Table */}
       <div className="surface-card overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#081020] text-[11px] uppercase text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Severity</th>
-              <th className="px-4 py-3">Finding</th>
-              <th className="px-4 py-3">Website</th>
-              <th className="px-4 py-3">Category</th>
-              <th className="px-4 py-3">Assignee</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Details</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-            {filtered.map((f) => (
-              <tr key={f.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                <td className="px-4 py-3.5"><SeverityBadge severity={f.severity} /></td>
-                <td className="px-4 py-3.5 max-w-sm">
-                  <p className="font-semibold text-slate-900 dark:text-white">{f.title}</p>
-                  <p className="text-[11px] text-slate-400">{f.id} · Detected {f.detectedAt}</p>
-                </td>
-                <td className="px-4 py-3.5 font-mono text-[11px]">{f.domain}</td>
-                <td className="px-4 py-3.5">{f.category}</td>
-                <td className="px-4 py-3.5">{f.assignee}</td>
-                <td className="px-4 py-3.5"><StatusBadge status={f.status} /></td>
-                <td className="px-4 py-3.5 text-right">
-                  <button
-                    onClick={() => setSelected(f)}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 font-medium hover:border-blue-500/50 hover:text-blue-500"
-                  >
-                    Inspect Evidence
-                  </button>
-                </td>
+        {loading ? (
+          <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-slate-400">
+            <Loader2 className="h-6 w-6 animate-spin text-blue-500" />
+            <p>Loading live security findings from PostgreSQL...</p>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="py-16 text-center space-y-3">
+            <CheckCircle2 className="h-7 w-7 text-emerald-500 mx-auto" />
+            <p className="text-xs text-slate-400">
+              No security findings recorded yet. Run an authorized scan in the Vulnerability Scanner to save live findings.
+            </p>
+            <Link
+              href="/dashboard/vulnerabilities"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500"
+            >
+              Open Vulnerability Scanner
+            </Link>
+          </div>
+        ) : (
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#081020] text-[11px] uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Severity</th>
+                <th className="px-4 py-3">Finding</th>
+                <th className="px-4 py-3">Website</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Details</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {filtered.map((f) => (
+                <tr key={f.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                  <td className="px-4 py-3.5"><SeverityBadge severity={f.severity} /></td>
+                  <td className="px-4 py-3.5 max-w-sm">
+                    <p className="font-semibold text-slate-900 dark:text-white">{f.title}</p>
+                    <p className="text-[11px] text-slate-400">{new Date(f.detectedAt).toLocaleString()}</p>
+                  </td>
+                  <td className="px-4 py-3.5 font-mono text-[11px]">{f.domain}</td>
+                  <td className="px-4 py-3.5">{f.category}</td>
+                  <td className="px-4 py-3.5"><StatusBadge status={f.status} /></td>
+                  <td className="px-4 py-3.5 text-right">
+                    <button
+                      onClick={() => setSelected(f)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 font-medium hover:border-blue-500/50 hover:text-blue-500"
+                    >
+                      Inspect Evidence
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {/* Finding Evidence Drawer */}
@@ -123,7 +216,7 @@ export default function SecurityCenterPage() {
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <SeverityBadge severity={selected.severity} />
-                  <span className="font-mono text-xs text-slate-400">{selected.id}</span>
+                  <span className="font-mono text-xs text-slate-400">{selected.domain}</span>
                 </div>
                 <h2 className="text-base font-bold">{selected.title}</h2>
               </div>
@@ -138,7 +231,9 @@ export default function SecurityCenterPage() {
             </div>
 
             <div className="space-y-2 text-xs">
-              <p className="font-semibold text-slate-400 uppercase text-[10px]">Verified Evidence (Confidence: {selected.confidence}%)</p>
+              <p className="font-semibold text-slate-400 uppercase text-[10px]">
+                Verified Evidence (Confidence: {selected.confidence}%)
+              </p>
               <div className="rounded-xl bg-slate-950 border border-slate-800 p-3.5 font-mono text-[11px] text-cyan-400 break-all">
                 {selected.evidence}
               </div>
@@ -154,9 +249,10 @@ export default function SecurityCenterPage() {
             <div className="space-y-2 text-xs">
               <p className="font-semibold text-slate-400 uppercase text-[10px]">Update Finding Workflow Status</p>
               <div className="grid grid-cols-2 gap-2">
-                {(["Open", "Investigating", "Resolved", "Accepted Risk"] as const).map((st) => (
+                {["Open", "Investigating", "Resolved", "Accepted Risk"].map((st) => (
                   <button
                     key={st}
+                    disabled={updatingId === selected.id}
                     onClick={() => updateStatus(selected.id, st)}
                     className={`rounded-xl border py-2 text-xs font-semibold ${
                       selected.status === st

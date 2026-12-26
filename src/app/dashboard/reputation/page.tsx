@@ -1,129 +1,187 @@
 "use client";
 
-import React, { useState } from "react";
-import { CheckCircle2, Globe2, MailCheck, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
-import { WEBSITES } from "@/lib/mock-data";
+import React, { useCallback, useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, Globe2, Info, Loader2, MailCheck, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { backendApi, type LiveWebsite } from "@/lib/api";
+import { useApp } from "@/components/providers/AppProvider";
 
-const FEEDS = [
-  { name: "Google Safe Browsing", category: "Malware & Phishing", clean: true },
-  { name: "Spamhaus DBL / ZEN", category: "Domain & IP Blacklist", clean: true },
-  { name: "PhishTank Intelligence", category: "Phishing URLs", clean: true },
-  { name: "VirusTotal (72 Engines)", category: "Multi-AV Reputation", clean: true },
-  { name: "AbuseIPDB", category: "Server IP Reputation", clean: false },
-  { name: "Norton Safe Web", category: "Consumer Trust", clean: true },
-];
+interface ReputationResult {
+  domain: string;
+  ipv4: string[];
+  checkedAt: string;
+  feeds: { name: string; category: string; status: "clean" | "listed" | "requires_api_key"; detail: string }[];
+  emailAuth: {
+    spfPresent: boolean;
+    spfRecord: string | null;
+    dmarcPresent: boolean;
+    dmarcRecord: string | null;
+  };
+}
 
 export default function ReputationPage() {
-  const [selectedSite, setSelectedSite] = useState(WEBSITES[0].domain);
+  const { workspace } = useApp();
+  const [sites, setSites] = useState<LiveWebsite[]>([]);
+  const [domainInput, setDomainInput] = useState("");
   const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ReputationResult | null>(null);
 
-  const recheck = () => {
+  const loadSites = useCallback(async () => {
+    const res = await backendApi.getWebsites(workspace.id);
+    if (res.ok && res.data.websites?.length) {
+      setSites(res.data.websites);
+      setDomainInput((prev) => prev || res.data.websites[0].domain);
+    }
+  }, [workspace.id]);
+
+  useEffect(() => {
+    loadSites();
+  }, [loadSites]);
+
+  const checkNow = async (targetDomain?: string) => {
+    const d = (targetDomain ?? domainInput).trim();
+    if (!d) return;
     setChecking(true);
-    setTimeout(() => setChecking(false), 900);
+    setError(null);
+    const res = await backendApi.checkReputation(d, workspace.id);
+    setChecking(false);
+    if (!res.ok) {
+      setError(res.error);
+      setResult(null);
+      return;
+    }
+    setResult(res.data);
   };
 
   return (
     <div className="space-y-6 animate-fade-up">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <Globe2 className="h-5 w-5 text-blue-500" /> Domain & IP Reputation / Blacklist Monitor
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+              <Globe2 className="h-5 w-5 text-blue-500" /> Domain & IP Reputation / Blacklist Monitor
+            </h1>
+            <span className="rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500">
+              Live DNSBL + Email Auth
+            </span>
+          </div>
           <p className="text-xs text-slate-500">
-            Continuous monitoring across 60+ global threat intelligence blacklists and email deliverability authentication.
+            Live Spamhaus DBL blacklist lookup, resolved IPv4, and real SPF/DMARC email spoofing checks.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+      </div>
+
+      <div className="surface-card p-5 flex flex-wrap items-center gap-3">
+        {sites.length > 0 && (
           <select
-            value={selectedSite}
-            onChange={(e) => setSelectedSite(e.target.value)}
+            value={domainInput}
+            onChange={(e) => setDomainInput(e.target.value)}
             className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1427] px-3 py-2 text-xs font-mono outline-none"
           >
-            {WEBSITES.map((w) => (
+            {sites.map((w) => (
               <option key={w.id} value={w.domain}>{w.domain}</option>
             ))}
           </select>
-          <button
-            onClick={recheck}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-500"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${checking ? "animate-spin" : ""}`} />
-            {checking ? "Checking 60+ Feeds..." : "Re-check Now"}
-          </button>
-        </div>
+        )}
+        <input
+          value={domainInput}
+          onChange={(e) => setDomainInput(e.target.value)}
+          placeholder="Enter domain (e.g. cloudflare.com)..."
+          className="flex-1 min-w-[220px] rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent px-3.5 py-2 text-xs font-mono outline-none focus:border-blue-500"
+        />
+        <button
+          onClick={() => checkNow()}
+          disabled={checking || !domainInput.trim()}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+        >
+          {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          {checking ? "Checking Live DNS..." : "Check Reputation"}
+        </button>
       </div>
 
-      {/* Reputation Scorecards */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="surface-card p-5">
-          <p className="text-xs text-slate-500">Blacklist Status</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-500">59 / 60 Clean</p>
-          <p className="text-[11px] text-amber-500 mt-1">1 shared IP advisory on AbuseIPDB</p>
+      {error && (
+        <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 flex items-center gap-2 text-xs text-red-400">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
-        <div className="surface-card p-5">
-          <p className="text-xs text-slate-500">Email Trust Score (SPF / DKIM / DMARC)</p>
-          <p className="mt-1 text-2xl font-bold text-cyan-400">96 / 100</p>
-          <p className="text-[11px] text-slate-400 mt-1">Policy: p=quarantine · BIMI ready</p>
-        </div>
-        <div className="surface-card p-5">
-          <p className="text-xs text-slate-500">Resolved Server IPv4</p>
-          <p className="mt-1 text-2xl font-mono font-bold">104.21.48.192</p>
-          <p className="text-[11px] text-emerald-500 mt-1">Protected behind Cloudflare Edge</p>
-        </div>
-      </div>
+      )}
 
-      {/* Threat Feeds Grid */}
-      <div className="surface-card p-5 space-y-4">
-        <h2 className="text-sm font-bold flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-emerald-500" /> Threat Intelligence & Blacklist Feeds for{" "}
-          <span className="font-mono text-blue-500">{selectedSite}</span>
-        </h2>
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {FEEDS.map((feed) => (
-            <div
-              key={feed.name}
-              className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-xs"
-            >
-              <div>
-                <p className="font-semibold">{feed.name}</p>
-                <p className="text-[11px] text-slate-400">{feed.category}</p>
-              </div>
-              {feed.clean ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Clean
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-500">
-                  <ShieldAlert className="h-3.5 w-3.5" /> Advisory
-                </span>
-              )}
-            </div>
-          ))}
+      {!result ? (
+        <div className="surface-card py-16 text-center space-y-2 text-xs text-slate-400">
+          <Globe2 className="h-7 w-7 text-slate-500 mx-auto" />
+          <p>Enter a domain above and click Check Reputation to run live DNSBL, SPF & DMARC checks.</p>
         </div>
-      </div>
-
-      {/* Email Authentication */}
-      <div className="surface-card p-5 space-y-3">
-        <h2 className="text-sm font-bold flex items-center gap-2">
-          <MailCheck className="h-4 w-4 text-cyan-500" /> Email Spoofing & Deliverability Checks
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-4 text-xs">
-          {[
-            { name: "SPF Record", val: "v=spf1 include:_spf...", ok: true },
-            { name: "DKIM Signature", val: "2048-bit RSA Valid", ok: true },
-            { name: "DMARC Policy", val: "p=quarantine; pct=100", ok: true },
-            { name: "BIMI Logo", val: "Not configured", ok: false },
-          ].map((item) => (
-            <div key={item.name} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
-              <p className="font-bold">{item.name}</p>
-              <p className="mt-1 font-mono text-[11px] text-slate-400 truncate">{item.val}</p>
-              <p className={`mt-2 text-[11px] font-semibold ${item.ok ? "text-emerald-500" : "text-amber-500"}`}>
-                {item.ok ? "Verified ✓" : "Recommended"}
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="surface-card p-5">
+              <p className="text-xs text-slate-500">Resolved IPv4</p>
+              <p className="mt-1 text-lg font-mono font-bold break-all">
+                {result.ipv4.length > 0 ? result.ipv4.join(", ") : "None"}
               </p>
             </div>
-          ))}
-        </div>
-      </div>
+            <div className="surface-card p-5">
+              <p className="text-xs text-slate-500">SPF Record</p>
+              <p className={`mt-1 text-lg font-bold ${result.emailAuth.spfPresent ? "text-emerald-500" : "text-amber-500"}`}>
+                {result.emailAuth.spfPresent ? "Configured ✓" : "Missing"}
+              </p>
+            </div>
+            <div className="surface-card p-5">
+              <p className="text-xs text-slate-500">DMARC Policy</p>
+              <p className={`mt-1 text-lg font-bold ${result.emailAuth.dmarcPresent ? "text-emerald-500" : "text-amber-500"}`}>
+                {result.emailAuth.dmarcPresent ? "Configured ✓" : "Missing"}
+              </p>
+            </div>
+          </div>
+
+          <div className="surface-card p-5 space-y-4">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-500" /> Threat Intelligence Feeds —{" "}
+              <span className="font-mono text-blue-500">{result.domain}</span>
+            </h2>
+            <div className="grid gap-3 md:grid-cols-2">
+              {result.feeds.map((feed) => (
+                <div
+                  key={feed.name}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-xs"
+                >
+                  <div>
+                    <p className="font-semibold">{feed.name}</p>
+                    <p className="text-[11px] text-slate-400">{feed.detail}</p>
+                  </div>
+                  {feed.status === "clean" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500 shrink-0">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Clean
+                    </span>
+                  ) : feed.status === "listed" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-red-500 shrink-0">
+                      <ShieldAlert className="h-3.5 w-3.5" /> Listed
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-slate-400 shrink-0">
+                      <Info className="h-3.5 w-3.5" /> API Key Needed
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="surface-card p-5 space-y-3 text-xs">
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <MailCheck className="h-4 w-4 text-cyan-500" /> Raw Email Auth Records
+            </h2>
+            <div className="space-y-2">
+              <div className="rounded-lg bg-slate-950 p-3 font-mono text-[11px] text-cyan-400 break-all">
+                SPF: {result.emailAuth.spfRecord || "Not found"}
+              </div>
+              <div className="rounded-lg bg-slate-950 p-3 font-mono text-[11px] text-cyan-400 break-all">
+                DMARC: {result.emailAuth.dmarcRecord || "Not found"}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
